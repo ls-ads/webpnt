@@ -6,8 +6,12 @@
 | `check [TARGET]` | `check` | Validate local configuration and curl |
 | `benchmark plan TARGET` | `plan_benchmark` | Preview work without traffic |
 | `benchmark run TARGET --yes` | `run_benchmark` | Send GETs to one configured page |
+| `journey plan TARGET` | `plan_journey` | Check configured steps locally |
+| `journey run TARGET --yes` | `run_journey` | Run a browser journey |
 
-## Requests
+The two journey operations have a separate [Chrome setup and measurement guide](journeys.md).
+
+## HTTP requests
 
 Both benchmark commands take `--samples` (1–30, default 5), `--mode fresh|reuse` and `--ip-family auto|ipv4|ipv6`. The first value shown for each choice is the default. A fresh run starts a curl process for each request. DNS and OS caches may persist. Reuse adds one untimed priming request and requires zero new connections on each measured request. A reconnect counts as a failure.
 

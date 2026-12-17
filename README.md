@@ -1,6 +1,6 @@
 # webpnt
 
-Webpnt lets a developer or an MCP agent measure how quickly configured web pages respond from the machine running the tool. This is an early alpha.
+Webpnt lets a developer or an MCP agent measure how quickly configured web pages respond, paint and react to input from the machine running the tool. This is an early alpha.
 
 Part of datapnt, with [filepnt](https://github.com/ls-ads/filepnt), [gridpnt](https://github.com/ls-ads/gridpnt), [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](https://github.com/ls-ads/specpnt) and [storypnt](https://github.com/ls-ads/storypnt).
 
@@ -8,7 +8,8 @@ Part of datapnt, with [filepnt](https://github.com/ls-ads/filepnt), [gridpnt](ht
 
 ## What it does
 
-- Preview how many requests a test will send.
+- Follow a sequence of links in Chrome and measure LCP, INP and CLS at each step.
+- Compare desktop and mobile layouts with standard or reduced motion.
 - Measure new HTTP connections or reuse one after a warm-up.
 - Report median and p95 first-byte and transfer times, payload size and failures.
 - Compare automatic address selection with IPv4 or IPv6.
@@ -36,22 +37,25 @@ webpnt benchmark run preview --samples 10 --mode reuse --yes --json
 webpnt view preview
 ```
 
+For browser tests install Chrome and Node.js 22+, run `webpnt browser install` and configure a [journey](docs/journeys.md). The HTTP commands work without this setup.
+
 See [operations](docs/operations.md) for measurement details and instructions for comparing two environments.
 
 ## For agents
 
 `webpnt install mcp-claude-code --print` previews the user registration. Omit `--print` to register. For other hosts, use `webpnt mcp` over stdio.
 
-The CLI and MCP server share the same measurement operations. Start with `status`, then `plan_benchmark`. Send `confirm: true` to run the planned requests. Launch with `--deny-bench` to permit only local checks and planning.
+The CLI and MCP server share the same measurement operations. Start with `status`, then `plan_benchmark` for HTTP or `plan_journey` for Chrome. Send `confirm: true` to run the planned requests. Launch with `--deny-bench` to permit only local checks and planning.
 
 ## Security and privacy
 
-The person configures the exact pages an agent can request. The agent receives timing data and aliases. Webpnt discards response bodies and never follows redirects. Shell access gives an agent the same authority as the person, so use the MCP server for a restricted agent. See [security](SECURITY.md).
+The person configures the exact pages an agent can request. The agent receives timing data and aliases. HTTP probes discard responses and stop at redirects. Browser journeys execute the configured site in a fresh Chrome session. Shell access gives an agent the same authority as the person, so use the MCP server for a restricted agent. See [security](SECURITY.md).
 
 ## Documentation
 
 - [Installation and MCP setup](docs/install.md)
 - [Operations and metrics](docs/operations.md)
+- [Browser journeys and Web Vitals](docs/journeys.md)
 - [Changes](CHANGELOG.md)
 
 ## Licence

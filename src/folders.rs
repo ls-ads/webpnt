@@ -30,6 +30,7 @@ pub fn home() -> Result<PathBuf> {
 pub struct Target {
     pub url: String,
     pub host: String,
+    pub journey: String,
 }
 pub type Targets = BTreeMap<String, Target>;
 pub fn valid(n: &str) -> bool {
@@ -39,6 +40,24 @@ pub fn valid(n: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
 impl Target {
+    pub fn steps(&self) -> Result<Vec<&str>> {
+        ensure!(
+            !self.journey.is_empty(),
+            "configure a browser journey with webpnt config set NAME --journey /next/,/"
+        );
+        let paths: Vec<_> = self.journey.split(',').collect();
+        ensure!(
+            paths.len() <= 9
+                && paths.iter().all(|p| p.len() <= 512
+                    && p.starts_with('/')
+                    && !p.contains("//")
+                    && !p.split('/').any(|s| matches!(s, "." | ".."))
+                    && p.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"/-._~".contains(&c))),
+            "use 1 to 9 comma-separated absolute paths without queries or fragments"
+        );
+        Ok(paths)
+    }
     fn check(&self) -> Result<()> {
         let u = url::Url::parse(&self.url).map_err(|_| anyhow::anyhow!("invalid URL"))?;
         ensure!(
@@ -53,6 +72,9 @@ impl Target {
                 && !self.url.contains(char::is_control),
             "use an HTTP(S) URL without credentials, query, whitespace or fragment"
         );
+        if !self.journey.is_empty() {
+            self.steps()?;
+        }
         if !self.host.is_empty() {
             ensure!(
                 u.scheme() == "http"
@@ -90,7 +112,8 @@ fn parse(s: &str) -> Result<Targets> {
         let f = match k.trim() {
             "url" => &mut t.url,
             "host" => &mut t.host,
-            _ => bail!("expected url or host"),
+            "journey" => &mut t.journey,
+            _ => bail!("expected url, host or journey"),
         };
         ensure!(
             f.is_empty() && !v.trim().is_empty(),
@@ -138,7 +161,7 @@ pub fn config_cmd() -> Command {
         .subcommand(
             Command::new("set")
                 .arg(Arg::new("name").required(true))
-                .arg(Arg::new("url").long("url"))
+                .arg(Arg::new("url").long("url")).arg(Arg::new("journey").long("journey").help("Opt in to browser navigation through comma-separated link paths, empty to clear"))
                 .arg(
                     Arg::new("host")
                         .long("host")
@@ -190,7 +213,11 @@ pub fn config(m: &ArgMatches) -> Result<Value> {
         let t = ts.entry(n.clone()).or_default();
         let url = a.get_one::<String>("url");
         let host = a.get_one::<String>("host");
-        if url.is_none() && host.is_none() {
+        let journey = a.get_one::<String>("journey");
+        if let Some(s) = journey {
+            t.journey = s.clone()
+        }
+        if url.is_none() && host.is_none() && journey.is_none() {
             t.url = ask("Page URL?")?;
         }
         if let Some(v) = url {
@@ -205,7 +232,7 @@ pub fn config(m: &ArgMatches) -> Result<Value> {
             .get(n)
             .context("unknown target, run webpnt config list")?;
         match cmd {
-            "show" => return Ok(json!({"target":n,"url":t.url,"host":t.host})),
+            "show" => return Ok(json!({"target":n,"url":t.url,"host":t.host,"journey":t.journey})),
             "check" => return Ok(json!({"valid":true,"target":n})),
             _ => {
                 ensure!(
@@ -219,6 +246,9 @@ pub fn config(m: &ArgMatches) -> Result<Value> {
     let mut text = String::new();
     for (k, t) in ts {
         text += &format!("[{k}]\nurl={}\n", t.url);
+        if !t.journey.is_empty() {
+            text += &format!("journey={}\n", t.journey)
+        }
         if !t.host.is_empty() {
             text += &format!("host={}\n", t.host)
         }
@@ -247,6 +277,25 @@ pub fn audit(actor: &str, op: &str, ok: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn journey_is_a_bounded_list_of_paths() {
+        let mut t = Target::default();
+        for bad in [
+            "",
+            "//external.test",
+            "/../other",
+            "/next?key=value",
+            "https://host/",
+            "/ok/,",
+            "/a/#frag",
+            "/a,/b,/c,/d,/e,/f,/g,/h,/i,/j",
+        ] {
+            t.journey = bad.into();
+            assert!(t.steps().is_err());
+        }
+        t.journey = "/next/,/".into();
+        assert_eq!(t.steps().unwrap(), vec!["/next/", "/"]);
+    }
     #[test]
     fn reject() {
         for s in [

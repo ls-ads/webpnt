@@ -1,4 +1,5 @@
 mod bench;
+mod browser;
 mod folders;
 mod install;
 mod mcp;
@@ -17,7 +18,7 @@ fn flag(k: &'static str) -> Arg {
 }
 fn operation(op: &Value) -> Command {
     let n = op["name"].as_str().unwrap();
-    let mut c = Command::new(n.trim_end_matches("_benchmark").to_owned())
+    let mut c = Command::new(n.split_once('_').map_or(n, |(v, _)| v).to_owned())
         .about(op["description"].as_str().unwrap().to_owned());
     for (k, p) in op["inputSchema"]["properties"].as_object().unwrap() {
         let a = Arg::new(k.clone()).help(p["description"].as_str().unwrap().to_owned());
@@ -29,7 +30,7 @@ fn operation(op: &Value) -> Command {
                     .contains(&json!("target")),
             ),
             "confirm" => a.long("yes").action(ArgAction::SetTrue),
-            "mode" | "ip_family" => a
+            "mode" | "ip_family" | "device" | "motion" => a
                 .long(k.replace('_', "-"))
                 .value_parser(clap::builder::PossibleValuesParser::new(
                     p["enum"]
@@ -96,18 +97,31 @@ fn cli() -> Command {
                 .arg(flag("replace"))
                 .arg(deny),
         )
-        .subcommand(folders::config_cmd());
+        .subcommand(folders::config_cmd())
+        .subcommand(
+            Command::new("browser")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("install")
+                        .about("Install pinned browser measurement packages with npm"),
+                ),
+        );
+    let mut journey = Command::new("journey")
+        .about("Measure linked page visits with headless Chrome")
+        .subcommand_required(true);
     let mut b = Command::new("benchmark")
         .about("Plan or measure one configured page")
         .subcommand_required(true);
     for op in ops::manifest() {
-        if op["name"].as_str().unwrap().ends_with("_benchmark") {
+        if op["name"].as_str().unwrap().ends_with("_journey") {
+            journey = journey.subcommand(operation(&op))
+        } else if op["name"].as_str().unwrap().ends_with("_benchmark") {
             b = b.subcommand(operation(&op))
         } else {
             c = c.subcommand(operation(&op))
         }
     }
-    c.subcommand(b)
+    c.subcommand(b).subcommand(journey)
 }
 fn args(op: &Value, m: &ArgMatches) -> Value {
     let mut a = json!({});
@@ -139,6 +153,9 @@ fn text(v: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n");
+    }
+    if v.get("steps").is_some() {
+        return browser::text(v);
     }
     if let Some(s) = v.get("summary") {
         return format!(
@@ -187,6 +204,11 @@ fn run() -> Result<bool> {
         std::process::exit(2)
     };
     let v = match cmd {
+        "browser" => {
+            let r = browser::install();
+            folders::audit(actor, "browser install", r.is_ok())?;
+            r?
+        }
         "tools" => json!({"tools":ops::manifest()}),
         "config" => {
             let r = folders::config(s);
@@ -234,9 +256,9 @@ fn run() -> Result<bool> {
             return Ok(!report.refused());
         }
         _ => {
-            let (name, sub) = if cmd == "benchmark" {
+            let (name, sub) = if matches!(cmd, "benchmark" | "journey") {
                 let (verb, a) = s.subcommand().unwrap();
-                (format!("{verb}_benchmark"), a)
+                (format!("{verb}_{cmd}"), a)
             } else {
                 (cmd.to_owned(), s)
             };

@@ -2,16 +2,23 @@ use crate::{bench, folders};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-pub const INSTRUCTIONS: &str = "Webpnt measures developer-configured pages. Call status first, then plan_benchmark before run_benchmark. Use only target aliases. No content, configuration access or writes. Each run needs confirm=true.";
+pub const INSTRUCTIONS: &str = "Webpnt measures developer-configured pages. Call status first, then plan_benchmark before run_benchmark. Use only target aliases. No page text or setup changes. Use only trusted read-only flows. For browser steps use plan_journey then run_journey. Each run needs confirm=true.";
 pub fn manifest() -> Vec<Value> {
-    ["status", "check", "plan_benchmark", "run_benchmark"]
-        .into_iter()
-        .map(describe)
-        .collect()
+    [
+        "status",
+        "check",
+        "plan_benchmark",
+        "run_benchmark",
+        "plan_journey",
+        "run_journey",
+    ]
+    .into_iter()
+    .map(describe)
+    .collect()
 }
 
 fn describe(name: &str) -> Value {
-    let run = name == "run_benchmark";
+    let run = name.starts_with("run_");
     let mut props = json!({
         "target": {"type":"string", "minLength":1, "maxLength":64,
             "pattern":"^[a-zA-Z0-9_-]+$", "description":"Configured page alias"}
@@ -23,12 +30,19 @@ fn describe(name: &str) -> Value {
         props["mode"] = json!({"type":"string","enum":["fresh","reuse"],"default":"fresh","description":"New processes or one primed connection"});
         props["ip_family"] = json!({"type":"string","enum":["auto","ipv4","ipv6"],"default":"auto","description":"Network address selection"});
     }
+    if name.ends_with("_journey") {
+        required.push("target");
+        props["motion"] = json!({"type":"string","enum":["no-preference","reduce"],"default":"no-preference","description":"Browser motion preference"});
+        props["device"] = json!({"type":"string","enum":["desktop","mobile"],"default":"desktop","description":"Desktop or emulated touch layout"});
+    }
     if run {
         props["confirm"] = json!({"type":"boolean","description":"Confirm sending these requests"});
         required.push("confirm");
     }
     let description = match name {
         "status" => "List configured page aliases locally",
+        "plan_journey" => "Preview an operator-defined browser journey locally",
+        "run_journey" => "Measure linked page renders and lab Web Vitals in isolated Chrome",
         "check" => "Check local configuration and curl without sending requests",
         "plan_benchmark" => "Preview request count and transfer bounds locally",
         _ => "Time sequential HTTP GETs and return metrics without content",
@@ -108,7 +122,14 @@ pub fn execute(
                 .keys()
                 .filter(|n| target.is_none_or(|t| *n == t))
                 .collect();
-            let mut v = json!({"count":names.len(),"bench_enabled":!deny});
+            let mut v = json!({"count":names.len(),"bench_enabled":!deny,"browser_installed":crate::browser::installed()});
+            let journeys: Vec<_> = names
+                .iter()
+                .filter(|n| !ts[**n].journey.is_empty())
+                .collect();
+            if !journeys.is_empty() {
+                v["journeys"] = json!(journeys);
+            }
             if !names.is_empty() {
                 v["targets"] = json!(names);
             }
@@ -123,6 +144,23 @@ pub fn execute(
             return Ok(v);
         }
         let props = &op["inputSchema"]["properties"];
+        if name.ends_with("_journey") {
+            let device = a["device"]
+                .as_str()
+                .unwrap_or_else(|| props["device"]["default"].as_str().unwrap());
+            let motion = a["motion"]
+                .as_str()
+                .unwrap_or_else(|| props["motion"]["default"].as_str().unwrap());
+            return crate::browser::journey(
+                target.unwrap(),
+                page.unwrap(),
+                device,
+                motion,
+                name == "run_journey",
+                a["confirm"] == true,
+                deny,
+            );
+        }
         let n = a["samples"]
             .as_u64()
             .unwrap_or_else(|| props["samples"]["default"].as_u64().unwrap())
@@ -151,7 +189,12 @@ pub fn execute(
         }
         Ok(v)
     })();
-    folders::audit(actor, name, r.is_ok())
-        .map_err(|_| anyhow::anyhow!("cannot record local audit event"))?;
+    folders::audit(
+        actor,
+        name,
+        r.as_ref()
+            .is_ok_and(|v| v["summary"]["failures"].as_u64().unwrap_or(0) == 0),
+    )
+    .map_err(|_| anyhow::anyhow!("cannot record local audit event"))?;
     r
 }

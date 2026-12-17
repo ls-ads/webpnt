@@ -15,3 +15,5 @@ Add a configured alias after `mcp` to restrict the session to one page. Append `
 Run `webpnt config path` for the local INI file. `WEBPNT_HOME` selects a separate local profile directory. Keep profiles outside version control. The same directory contains colors.ini if customized and audit.jsonl.
 
 For development run `cargo test --locked`, `cargo build --locked` and `node tests/agent.mjs` with Node 22+. The agent test uses a temporary profile and local HTTP fixture.
+
+For browser benchmarks also install Google Chrome, Node.js 22+ and npm, then run `webpnt browser install`. See [journeys](journeys.md) for link configuration, lab metrics and network boundaries.

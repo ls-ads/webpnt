@@ -4,3 +4,4 @@
 /.build/
 *.local.ini
 *.jsonl
+node_modules/

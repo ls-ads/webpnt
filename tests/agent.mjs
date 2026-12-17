@@ -45,7 +45,7 @@ try{
  const cmd=t.name.split("_").reverse();
  const help=cli(...cmd,"--help");
  assert(readFileSync("docs/operations.md","utf8").includes(t.name));
- assert.equal(t.annotations.openWorldHint,t.name==="run_benchmark");
+ assert.equal(t.annotations.openWorldHint,t.name.startsWith("run_"));
  assert.equal(t.inputSchema.additionalProperties,false);
  for(const key in t.inputSchema.properties)assert(help.includes(key==="confirm"?"--yes":key.replaceAll("_","-")));
  }
@@ -59,6 +59,14 @@ try{
  const base={target:"fixture",samples:3,confirm:true,ip_family:"ipv4"};
  for(const change of [{samples:31},{samples:0},{samples:"5"},{target:url},{confirm:false},{url},{mode:"wrong"},{ip_family:"wrong"}]){
  assert((await call("run_benchmark",{...base,...change})).isError);
+ }
+ assert((await call("plan_journey",{target:"fixture"})).isError);
+ cli("config","set","fixture","--journey","/next/,/");
+ const plan=await get("plan_journey",{target:"fixture",device:"mobile"});
+ assert.equal(plan.pages,3);
+ assert.deepEqual(plan,JSON.parse(cli("journey","plan","fixture","--device","mobile","--json")));
+ for(const arg of [{},{confirm:false},{device:"tablet"},{motion:"off"},{url},{links:["/"]}]){
+  assert((await call("run_journey",{target:"fixture",...arg})).isError);
  }
  assert.equal(count,0);
  const warm=await get("run_benchmark",{...base,mode:"reuse"});
