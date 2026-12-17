@@ -1,8 +1,8 @@
-# webpnt
+# <img src="docs/icon.svg" width="36" height="36" alt=""> webpnt
 
-Webpnt lets a developer or an MCP agent measure how quickly configured web pages respond, paint and react to input from the machine running the tool. This is an early alpha.
+Measure page load, rendering and interaction latency across a browser journey from your terminal or MCP agent.
 
-Part of datapnt, with [filepnt](https://github.com/ls-ads/filepnt), [gridpnt](https://github.com/ls-ads/gridpnt), [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](https://github.com/ls-ads/specpnt) and [storypnt](https://github.com/ls-ads/storypnt).
+Part of [datapnt](https://datapnt.com/tools/), with [gridpnt](https://github.com/ls-ads/gridpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt), [storypnt](https://github.com/ls-ads/storypnt), [modelpnt](https://github.com/ls-ads/modelpnt).
 
 ![Terminal output from a benchmark against a local fixture](docs/terminal.svg)
 
