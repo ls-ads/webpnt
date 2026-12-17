@@ -1,3 +1,5 @@
+#[path = "quantiles.rs"]
+mod quantiles;
 use crate::folders::Target;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -92,9 +94,8 @@ pub fn stats(rows: &[Value]) -> Value {
     if !good.is_empty() {
         for k in ["ttfb_ms", "total_ms", "body_bytes"] {
             let mut a: Vec<_> = good.iter().map(|r| r[k].as_f64().unwrap()).collect();
-            a.sort_by(f64::total_cmp);
-            let n = a.len();
-            out[k] = json!({"min":a[0],"median":(a[(n-1)/2]+a[n/2])/2.,"p95":a[(95*n).div_ceil(100)-1],"max":a[n-1]});
+            let [min, median, p95, max] = quantiles::distribution(&mut a);
+            out[k] = json!({"min":min,"median":median,"p95":p95,"max":max});
         }
     }
     out
