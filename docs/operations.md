@@ -34,3 +34,13 @@ Configure one alias per full page. For a test server behind an existing local SS
 ```
 
 Each response contains one compact JSON text block. The stdio server supports initialize for 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25, plus server/discover for 2026-07-28.
+
+## Supervise repeated tests
+
+Open **webpnt NAME** and press **3gt** to follow a run. Press **X** to stop at the next sample or navigation boundary. A connection-reuse batch can finish before the stop takes effect. Only one run can hold the target at a time.
+
+For a daily allowance, place **daily-limits.json** beside the targets.ini reported by **webpnt config path**. For example:
+
+    {"preview":100,"production":20}
+
+Each named target shares one allowance across CLI and MCP sessions in this profile. A confirmed run reserves all HTTP probes including the warmup, or all browser page visits, before sending them. Subresources are excluded. Cancelled and failed runs retain their reservation. It resets at UTC midnight. Zero blocks new runs, and omitted names have no cap. Use --deny-bench to disable MCP tests entirely.

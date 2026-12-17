@@ -22,6 +22,41 @@ fn publish(dir: &Path, name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+/// The per-target lock must be held. Reserve the entire confirmed run before
+/// dispatch so cancellation or process failure cannot replenish the allowance.
+fn reserve(dir: &Path, units: usize, day: &str, cap: u64) -> Result<u64> {
+    let used = match fs::read_to_string(dir.join("usage")) {
+        Ok(text) => {
+            let (date, n) = text
+                .split_once(' ')
+                .ok_or_else(|| anyhow::anyhow!("invalid usage record"))?;
+            ensure!(
+                chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok() && date <= day,
+                "check usage date and system clock"
+            );
+            let value = n.parse::<u64>()?;
+            if date == day { value } else { 0 }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e.into()),
+    };
+    let left = cap.saturating_sub(used);
+    ensure!(
+        units as u64 <= left,
+        "daily target allowance exceeded: {left} left, {units} requested"
+    );
+    publish(dir, "usage", &format!("{day} {}", used + units as u64))?;
+    Ok(left - units as u64)
+}
+fn allowance(alias: &str) -> Result<Option<u64>> {
+    let content = match fs::read(folders::home()?.join("daily-limits.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        r => r?,
+    };
+    let limits: std::collections::BTreeMap<String, u64> = serde_json::from_slice(&content)?;
+    Ok(limits.get(alias).copied())
+}
+
 pub struct Run {
     _guard: fs::File,
     pub dir: PathBuf,
@@ -30,9 +65,9 @@ pub struct Run {
 }
 impl Run {
     pub fn start(alias: &str, actor: &str, kind: &str, total: usize) -> Result<Self> {
-        Self::at(dir(alias)?, actor, kind, total)
+        Self::at(dir(alias)?, actor, kind, total, allowance(alias)?)
     }
-    fn at(dir: PathBuf, actor: &str, kind: &str, total: usize) -> Result<Self> {
+    fn at(dir: PathBuf, actor: &str, kind: &str, total: usize, cap: Option<u64>) -> Result<Self> {
         let guard = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -42,6 +77,17 @@ impl Run {
         guard
             .try_lock()
             .map_err(|_| anyhow::anyhow!("a run is already active for this target"))?;
+        let limits = if let Some(cap) = cap {
+            let left = reserve(
+                &dir,
+                total,
+                &chrono::Utc::now().date_naive().to_string(),
+                cap,
+            )?;
+            format!("\nDaily allowance · {left} of {cap} left (UTC)")
+        } else {
+            String::new()
+        };
         let id = format!(
             "{}-{}",
             std::process::id(),
@@ -52,7 +98,7 @@ impl Run {
             &dir,
             "state",
             &format!(
-                "{id}\n{kind} · {total} total\nClient  {actor}\nStarted  {}\nNetwork allowed · confirmed",
+                "{id}\n{kind} · {total} total\nClient  {actor}\nStarted  {}\nNetwork allowed · confirmed{limits}",
                 crate::now()
             ),
         )?;
@@ -130,17 +176,29 @@ pub fn stop(alias: &str, id: &str) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn daily_limits_across_restarts() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let p = d.path();
+        assert_eq!(reserve(p, 4, "2026-12-16", 5)?, 1);
+        assert!(reserve(p, 2, "2026-12-16", 5).is_err());
+        assert_eq!(reserve(p, 1, "2026-12-16", 5)?, 0);
+        assert!(reserve(p, 1, "2026-12-15", 5).is_err());
+        assert!(reserve(p, 1, "2026-12-17", 0).is_err());
+        assert_eq!(reserve(p, 5, "2026-12-17", 5)?, 0);
+        Ok(())
+    }
+    #[test]
     fn stop_only_the_run_in_view() -> Result<()> {
         let d = tempfile::tempdir()?;
-        let run = Run::at(d.path().to_owned(), "mcp:fixture", "HTTP", 3)?;
-        assert!(Run::at(d.path().to_owned(), "cli", "HTTP", 3).is_err());
+        let run = Run::at(d.path().to_owned(), "mcp:fixture", "HTTP", 3, None)?;
+        assert!(Run::at(d.path().to_owned(), "cli", "HTTP", 3, None).is_err());
         run.step(1)?;
         let (body, id) = snapshot(d.path())?;
         assert!(body.contains("mcp:fixture") && body.contains("Step  1"));
         publish(d.path(), "stop", &id)?;
         assert!(run.step(2).is_err());
         drop(run);
-        let next = Run::at(d.path().to_owned(), "cli", "HTTP", 2)?;
+        let next = Run::at(d.path().to_owned(), "cli", "HTTP", 2, None)?;
         next.step(1)?;
         next.finish(0)?;
         assert!(snapshot(d.path())?.0.starts_with("Finished"));

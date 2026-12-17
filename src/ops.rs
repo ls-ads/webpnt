@@ -185,8 +185,12 @@ pub fn execute(
             let live = crate::activity::Run::start(
                 target.unwrap(),
                 actor,
-                if warm { "HTTP batch" } else { "HTTP samples" },
-                if warm { 1 } else { n },
+                if warm {
+                    "HTTP requests (one batch)"
+                } else {
+                    "HTTP samples"
+                },
+                n + usize::from(warm),
             )?;
             let metrics = bench::run(page.unwrap(), n, warm, family, &live)?;
             live.finish(metrics["summary"]["failures"].as_u64().unwrap_or(0))?;
