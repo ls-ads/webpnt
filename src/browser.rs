@@ -50,7 +50,7 @@ pub fn journey(
     motion: &str,
     run: bool,
     confirmed: bool,
-    deny: bool,
+    (deny, actor): (bool, &str),
 ) -> Result<Value> {
     let links = t.steps()?;
     let mut v = json!({"target":alias,"device":device,"motion":motion,"pages":links.len()+1,"browser_installed":installed(),"timeout_s":120});
@@ -63,6 +63,7 @@ pub fn journey(
         installed(),
         "run webpnt browser install with Node.js 22+ and install Chrome"
     );
+    let live = crate::activity::Run::start(alias, actor, "Browser pages", links.len() + 1)?;
     let mut child = Command::new("node")
         .current_dir(dir()?)
         .args(["--input-type=commonjs", "-e", RUNNER])
@@ -71,7 +72,7 @@ pub fn journey(
         .stderr(Stdio::null())
         .spawn()
         .context("install Node.js 22+")?;
-    let input = json!({"url":t.url,"host":t.host,"links":links,"device":device,"motion":motion});
+    let input = json!({"activity":live.dir,"url":t.url,"host":t.host,"links":links,"device":device,"motion":motion});
     child
         .stdin
         .take()
@@ -88,6 +89,7 @@ pub fn journey(
         result["steps"].is_array(),
         "could not start Chrome, check the browser installation"
     );
+    live.finish(result["summary"]["failures"].as_u64().unwrap_or(0))?;
     v.as_object_mut()
         .unwrap()
         .extend(result.as_object().unwrap().clone());

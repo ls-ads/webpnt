@@ -1,7 +1,7 @@
 // End-to-end. Needs installed Chrome and Node.js 22+. All pages are local fixtures.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync, readFileSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,8 +10,15 @@ const home=mkdtempSync(join(tmpdir(),'webpnt-browser-'));
 const env={...process.env,WEBPNT_HOME:home};
 const exe='target/debug/webpnt'+(process.platform==='win32'?'.exe':'');
 const seen=[];
+let stopOnHome=false;
 const server=createServer((req,res)=>{
   seen.push([req.url,req.headers.host]);
+  if(stopOnHome && req.url==='/'){
+    const dir=join(home,'activity-fixture');
+    const state=readFileSync(join(dir,'state'),'utf8');
+    assert(state.includes('mcp:test')&&!state.includes('fixture.invalid'));
+    writeFileSync(join(dir,'stop'),state.split('\n')[0]);
+  }
   res.setHeader('Cache-Control','max-age=3600');
   const origin='https://fixture.invalid';
   if(req.url==='/style.css') {
@@ -68,6 +75,12 @@ try {
   }
   assert(seen.every(([,h])=>h==='fixture.invalid'));
   assert.equal(seen.filter(([p])=>p==='/style.css').length,2);
+  stopOnHome=true;
+  const before=seen.length;
+  const stopped=await run('fixture','desktop','reduce');
+  assert.equal(stopped.steps[1].reason,'cancelled');
+  assert(!seen.slice(before).some(([path])=>path==='/next/'));
+  stopOnHome=false;
   const broken=await run('broken','desktop','reduce');
   assert.equal(broken.steps[1].reason,'link');
   assert.equal(broken.summary.failures,1);

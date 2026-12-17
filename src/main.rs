@@ -1,3 +1,4 @@
+mod activity;
 mod bench;
 mod browser;
 mod folders;

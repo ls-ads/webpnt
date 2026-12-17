@@ -99,11 +99,18 @@ pub fn stats(rows: &[Value]) -> Value {
     }
     out
 }
-pub fn run(t: &Target, n: usize, warm: bool, family: &str) -> Result<Value> {
+pub fn run(
+    t: &Target,
+    n: usize,
+    warm: bool,
+    family: &str,
+    live: &crate::activity::Run,
+) -> Result<Value> {
     let engine = version()?;
     let mut rows = vec![];
     let mut out = json!({"curl":engine,"started_at":crate::now()});
     if warm {
+        live.step(1)?;
         rows = transfer(t, n + 1, family)?;
         out["warmup"] = rows.remove(0);
         for r in &mut rows {
@@ -113,7 +120,8 @@ pub fn run(t: &Target, n: usize, warm: bool, family: &str) -> Result<Value> {
             }
         }
     } else {
-        for _ in 0..n {
+        for i in 0..n {
+            live.step(i + 1)?;
             rows.extend(transfer(t, 1, family)?);
         }
     }

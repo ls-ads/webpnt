@@ -47,6 +47,12 @@ For browser tests install Chrome and Node.js 22+, run `webpnt browser install` a
 
 See [operations](docs/operations.md) for measurement details and instructions for comparing two environments.
 
+## Monitor a run
+
+Open `webpnt NAME` in the same profile and press `3gt` for Activity. One run per target can execute at a time. The view follows the latest run, including the client label, network confirmation, current step and final failure count. The client supplies its label.
+
+Press uppercase `X` to request a stop before the next fresh HTTP sample or browser navigation. A connection-reuse batch is a single step. The request in flight can finish. The local Status view describes local permissions, while an agent should call `status` on its own MCP server.
+
 ## For agents
 
 `webpnt install mcp-claude-code --print` previews the user registration. Omit `--print` to register. For other hosts, use `webpnt mcp` over stdio.

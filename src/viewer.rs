@@ -8,7 +8,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 use std::io::IsTerminal;
-const HELP: &str = "gt / gT   next or previous view\n1gt / 2gt   open numbered view\nj / k / arrows   scroll, optional count\ngg / G   first / last (3gg selects 3)\nCtrl-d / Ctrl-u   half page\n/   find, Enter to finish, n / N repeat\nCtrl-l   reload\n?   help\nq / Esc   close";
+const HELP: &str = "gt / gT   next or previous view\n1gt / 2gt / 3gt   open numbered view\nX   stop active run between steps in Activity\nj / k / arrows   scroll, optional count\ngg / G   first / last (3gg selects 3)\nCtrl-d / Ctrl-u   half page\n/   find, Enter to finish, n / N repeat\nCtrl-l   reload\n?   help\nq / Esc   close";
 pub fn view(n: &str) -> Result<()> {
     ensure!(
         std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
@@ -17,6 +17,9 @@ pub fn view(n: &str) -> Result<()> {
     let (t, notice) = theme::load();
     let tools = ops::manifest();
     let page = |idx: usize| {
+        if idx == 2 {
+            return crate::activity::show(n).map(|s| s.0);
+        }
         ops::execute(
             &tools[idx * 2],
             serde_json::json!({"target":n}),
@@ -27,6 +30,8 @@ pub fn view(n: &str) -> Result<()> {
         .map(|v| crate::text(&v))
     };
     let mut idx = 0;
+    let mut token = String::new();
+    let mut tick = std::time::Instant::now();
     let mut body = page(idx)?;
     let (mut help, mut g, mut find) = (false, false, false);
     let mut query = String::new();
@@ -34,6 +39,10 @@ pub fn view(n: &str) -> Result<()> {
     let mut count = 0usize;
     ratatui::run(|term| -> Result<()> {
         loop {
+            if idx == 2 && !help {
+                (body, token) = crate::activity::show(n)?;
+                tick = std::time::Instant::now();
+            }
             let lines: Vec<_> = if help { HELP } else { &body }.lines().collect();
             let len = lines.len();
             pos = pos.min(len - 1);
@@ -46,7 +55,10 @@ pub fn view(n: &str) -> Result<()> {
                 ])
                 .areas(f.area());
                 let mut tabs = vec![Span::styled(" webpnt ", t.badge(t.mauve))];
-                for (i, title) in [" 1 Status ", " 2 Plan "].into_iter().enumerate() {
+                for (i, title) in [" 1 Status ", " 2 Plan ", " 3 Activity "]
+                    .into_iter()
+                    .enumerate()
+                {
                     tabs.push(Span::styled(
                         title,
                         if idx == i {
@@ -88,6 +100,12 @@ pub fn view(n: &str) -> Result<()> {
                     bottom,
                 );
             })?;
+            if idx == 2
+                && !help
+                && !event::poll(std::time::Duration::from_secs(1).saturating_sub(tick.elapsed()))?
+            {
+                continue;
+            }
             let Event::Key(k) = event::read()? else {
                 continue;
             };
@@ -135,13 +153,14 @@ pub fn view(n: &str) -> Result<()> {
                 K::Char('g') => pos = step - 1,
                 K::Char('t' | 'T') if g => {
                     idx = match count {
-                        1 | 2 => count - 1,
-                        _ => 1 - idx,
+                        1..=3 => count - 1,
+                        _ => (idx + if k.code == K::Char('t') { 1 } else { 2 }) % 3,
                     };
                     body = page(idx)?;
                     pos = 0;
                     help = false
                 }
+                K::Char('X') if idx == 2 && !help => crate::activity::stop(n, &token)?,
                 K::Char('l') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     body = page(idx)?;
                     term.clear()?

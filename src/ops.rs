@@ -158,7 +158,7 @@ pub fn execute(
                 motion,
                 name == "run_journey",
                 a["confirm"] == true,
-                deny,
+                (deny, actor),
             );
         }
         let n = a["samples"]
@@ -182,7 +182,14 @@ pub fn execute(
                 a["confirm"] == true,
                 "confirm requests with --yes or confirm=true"
             );
-            let metrics = bench::run(page.unwrap(), n, warm, family)?;
+            let live = crate::activity::Run::start(
+                target.unwrap(),
+                actor,
+                if warm { "HTTP batch" } else { "HTTP samples" },
+                if warm { 1 } else { n },
+            )?;
+            let metrics = bench::run(page.unwrap(), n, warm, family, &live)?;
+            live.finish(metrics["summary"]["failures"].as_u64().unwrap_or(0))?;
             v.as_object_mut()
                 .unwrap()
                 .extend(metrics.as_object().unwrap().clone());

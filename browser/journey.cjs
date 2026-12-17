@@ -128,6 +128,12 @@ async function journey() {
     page.on('requestfailed',r=>{if(new URL(r.url()).origin!==base.origin && r.failure()?.errorText==='inspector')blocked++;else failedAssets++;});
     context.on('page',other=>{if(other!==page)void other.close().catch(()=>{});});
     for(let i=0;i<paths.length;i++) {
+      if(input.activity){
+        phase='cancelled';
+        const marker=join(input.activity,'stop');
+        if(fs.existsSync(marker)&&fs.readFileSync(marker,'utf8')===fs.readFileSync(join(input.activity,'state'),'utf8').split('\n')[0]) throw Error('cancelled');
+        fs.writeFileSync(join(input.activity,'step'),String(i+1));
+      }
       const expected=new URL(paths[i],base).href;
       phase='navigation';
       code=0;
