@@ -6,7 +6,7 @@ A web testing adapter for people and MCP agents. Measure requests, rendering and
 
 **Open by default.** Choose the target aliases. Press **3gt** in the viewer to monitor work and **X** to stop before the next step. Agents can run confirmed tests by default. Use --deny-bench to block requests or daily-limits.json to cap HTTP probes and browser page visits per target.
 
-**One Rust stack.** We aim to reach every operating system and architecture, including the web through WebAssembly. See the [release assets](https://github.com/ls-ads/webpnt/releases) for current builds.
+**One Rust stack.** [Open Webpnt in your browser](https://datapnt.com/playground/webpnt/) to inspect a local HAR or journey JSON in the Rust viewer compiled to WebAssembly. This viewer is read-only. Running tests, monitoring agents and stopping runs require the desktop app. See [desktop releases](https://github.com/ls-ads/webpnt/releases).
 
 Part of [datapnt](https://datapnt.com/tools/), with [gridpnt](https://github.com/ls-ads/gridpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt), [storypnt](https://github.com/ls-ads/storypnt), [modelpnt](https://github.com/ls-ads/modelpnt).
 
