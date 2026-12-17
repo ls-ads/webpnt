@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Family rule (from filepnt): every action is pinned to a full commit
+  # SHA, since a tag can be moved to other code. Local ./ actions excepted.
+  pins:
+    name: actions pinned
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # The family step, ls-ads/datapnt-convention ci/actions-are-pinned.yml (a0188bb).
+      - name: actions are pinned
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          key = re.compile(r"""(?:^|[\s{,-])(["']?)uses\1\s*:\s*(.*)$""")
+          ref = re.compile(r"""^(["']?)(?:\./[^"'\s,}#]*|[\w.-]+/[\w./-]+@[0-9a-f]{40})\1(?=$|[\s,}])""")
+          files = glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")
+          bad = [f"{name}:{number}: {line.rstrip()}"
+                 for name in sorted(files)
+                 for number, line in enumerate(open(name, encoding="utf-8"), 1)
+                 if (found := key.search(line)) and not ref.match(found.group(2))]
+          if bad:
+              print("\n".join(bad))
+              sys.exit("pin every action to a full commit SHA")
+          PY
+  test:
+    needs: pins
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: rustup update stable && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: node tests/agent.mjs

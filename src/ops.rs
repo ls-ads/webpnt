@@ -1,0 +1,157 @@
+use crate::{bench, folders};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+
+pub const INSTRUCTIONS: &str = "Webpnt measures developer-configured pages. Call status first, then plan_benchmark before run_benchmark. Use only target aliases. No content, configuration access or writes. Each run needs confirm=true.";
+pub fn manifest() -> Vec<Value> {
+    ["status", "check", "plan_benchmark", "run_benchmark"]
+        .into_iter()
+        .map(describe)
+        .collect()
+}
+
+fn describe(name: &str) -> Value {
+    let run = name == "run_benchmark";
+    let mut props = json!({
+        "target": {"type":"string", "minLength":1, "maxLength":64,
+            "pattern":"^[a-zA-Z0-9_-]+$", "description":"Configured page alias"}
+    });
+    let mut required = vec![];
+    if name.ends_with("_benchmark") {
+        required.push("target");
+        props["samples"] = json!({"type":"integer","minimum":1,"maximum":30,"default":5,"description":"Timed GETs"});
+        props["mode"] = json!({"type":"string","enum":["fresh","reuse"],"default":"fresh","description":"New processes or one primed connection"});
+        props["ip_family"] = json!({"type":"string","enum":["auto","ipv4","ipv6"],"default":"auto","description":"Network address selection"});
+    }
+    if run {
+        props["confirm"] = json!({"type":"boolean","description":"Confirm sending these requests"});
+        required.push("confirm");
+    }
+    let description = match name {
+        "status" => "List configured page aliases locally",
+        "check" => "Check local configuration and curl without sending requests",
+        "plan_benchmark" => "Preview request count and transfer bounds locally",
+        _ => "Time sequential HTTP GETs and return metrics without content",
+    };
+    json!({
+        "name":name,"description":description,
+        "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":run}
+    })
+}
+pub fn validate(op: &Value, a: &Value) -> Result<()> {
+    let schema = &op["inputSchema"];
+    let props = schema["properties"].as_object().unwrap();
+    for k in schema["required"].as_array().unwrap() {
+        ensure!(a.get(k.as_str().unwrap()).is_some(), "missing {k}");
+    }
+    for (k, v) in a.as_object().context("arguments must be an object")? {
+        let Some(s) = props.get(k) else {
+            bail!(
+                "unknown parameter, expected {}",
+                props.keys().cloned().collect::<Vec<_>>().join(", ")
+            )
+        };
+        match s["type"].as_str().unwrap() {
+            "boolean" => ensure!(v.is_boolean(), "{k} must be boolean"),
+            "integer" => ensure!(
+                v.as_u64()
+                    .is_some_and(|x| x >= s["minimum"].as_u64().unwrap()
+                        && x <= s["maximum"].as_u64().unwrap()),
+                "{k} must be {} to {}",
+                s["minimum"],
+                s["maximum"]
+            ),
+            _ if k == "target" => ensure!(
+                v.as_str().is_some_and(folders::valid),
+                "expected a configured target alias"
+            ),
+            _ => ensure!(
+                s["enum"].as_array().unwrap().contains(v),
+                "{k} must be {}",
+                s["enum"]
+            ),
+        }
+    }
+    Ok(())
+}
+pub fn execute(
+    op: &Value,
+    mut a: Value,
+    actor: &str,
+    pin: Option<&str>,
+    deny: bool,
+) -> Result<Value> {
+    let name = op["name"].as_str().unwrap();
+    let r = (|| {
+        if let Some(p) = pin {
+            ensure!(
+                a.get("target").is_none_or(|v| v == p),
+                "server pinned to a different target"
+            );
+            if a.is_object() {
+                a["target"] = json!(p)
+            }
+        }
+        validate(op, &a)?;
+        let ts = folders::targets()
+            .map_err(|_| anyhow::anyhow!("invalid local configuration, run webpnt config check"))?;
+        let target = a["target"].as_str();
+        let page = target
+            .map(|n| {
+                ts.get(n)
+                    .context("unknown target, run webpnt config set NAME --url URL")
+            })
+            .transpose()?;
+        if name == "status" || name == "check" {
+            let names: Vec<_> = ts
+                .keys()
+                .filter(|n| target.is_none_or(|t| *n == t))
+                .collect();
+            let mut v = json!({"count":names.len(),"bench_enabled":!deny});
+            if !names.is_empty() {
+                v["targets"] = json!(names);
+            }
+            if name == "check" {
+                ensure!(
+                    !ts.is_empty(),
+                    "no targets, run webpnt config set NAME --url URL"
+                );
+                v["curl"] = json!(bench::version()?);
+                v["valid"] = json!(true)
+            }
+            return Ok(v);
+        }
+        let props = &op["inputSchema"]["properties"];
+        let n = a["samples"]
+            .as_u64()
+            .unwrap_or_else(|| props["samples"]["default"].as_u64().unwrap())
+            as usize;
+        let mode = a["mode"]
+            .as_str()
+            .unwrap_or_else(|| props["mode"]["default"].as_str().unwrap());
+        let family = a["ip_family"]
+            .as_str()
+            .unwrap_or_else(|| props["ip_family"]["default"].as_str().unwrap());
+        let warm = mode == "reuse";
+        let mut v = json!({"target":target,"mode":mode,"ip_family":family,"requests":n+usize::from(warm),"timed":n,"timeout_s":8,"max_body_bytes":8388608,"protocol":"http/1.1"});
+        if name == "run_benchmark" {
+            ensure!(
+                !deny,
+                "benchmark disabled, the person must start webpnt mcp without --deny-bench"
+            );
+            ensure!(
+                a["confirm"] == true,
+                "confirm requests with --yes or confirm=true"
+            );
+            let metrics = bench::run(page.unwrap(), n, warm, family)?;
+            v.as_object_mut()
+                .unwrap()
+                .extend(metrics.as_object().unwrap().clone());
+        }
+        Ok(v)
+    })();
+    folders::audit(actor, name, r.is_ok())
+        .map_err(|_| anyhow::anyhow!("cannot record local audit event"))?;
+    r
+}

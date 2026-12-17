@@ -1,0 +1,19 @@
+[package]
+name = "webpnt"
+version = "0.1.0-alpha"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Measure configured web pages from a developer's machine over MCP or the CLI"
+repository = "https://github.com/ls-ads/webpnt"
+
+[dependencies]
+anyhow = "1"
+chrono = {version="0.4", default-features=false, features=["clock"]}
+clap = { version="4", features=["string"] }
+ratatui = "0.30"
+serde_json = "1"
+tempfile = "3"
+url = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

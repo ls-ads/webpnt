@@ -1,0 +1,6 @@
+/spec/
+/target/
+/.mcp.json
+/.build/
+*.local.ini
+*.jsonl
